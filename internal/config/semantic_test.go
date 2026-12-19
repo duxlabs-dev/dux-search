@@ -123,10 +123,12 @@ func TestSemanticDBPathSitsNextToTheIndex(t *testing.T) {
 	cfg := &Config{IndexPath: "/var/cache/dsearch/index"}
 	cfg.BuildMaps()
 	assert.Equal(t, "/var/cache/dsearch/semantic.db", cfg.SemanticDBPath())
+	assert.Equal(t, "/var/cache/dsearch/semantic-files.db", cfg.SemanticFilesDBPath())
 	assert.Equal(t, "/var/cache/dsearch/meta.db", cfg.metastorePath)
 	empty := &Config{}
 	empty.BuildMaps()
 	assert.Empty(t, empty.SemanticDBPath())
+	assert.Empty(t, empty.SemanticFilesDBPath())
 }
 
 // The vector database and the model files are dsearch's own data and must not
@@ -142,6 +144,10 @@ func TestOwnSemanticDataIsNotIndexed(t *testing.T) {
 	assert.True(t, cfg.ShouldIndexFile(filepath.Join(root, "notes.txt")))
 	assert.False(t, cfg.ShouldIndexFile(filepath.Join(root, "cache", "semantic.db")))
 	assert.False(t, cfg.ShouldIndexFile(filepath.Join(root, "cache", "semantic.db.corrupt")))
+	assert.False(t, cfg.ShouldIndexFile(filepath.Join(root, "cache", "semantic-files.db")))
+	assert.False(t, cfg.ShouldIndexFile(filepath.Join(root, "cache", "semantic-files.db.corrupt")))
+	assert.Equal(t, "dsearch index data", cfg.ExclusionReason(filepath.Join(root, "cache", "semantic-files.db")))
+	assert.Equal(t, "dsearch index data", cfg.ExclusionReason(filepath.Join(root, "cache", "semantic-files.db.corrupt")))
 	assert.False(t, cfg.ShouldIndexFile(filepath.Join(root, "cache", "meta.db")))
 	assert.False(t, cfg.ShouldIndexFile(filepath.Join(root, "models", "gemma", "onnx", "model.onnx_data")))
 	assert.True(t, cfg.ShouldIndexFile(filepath.Join(root, "models", "gemma-notes.txt")), "a sibling that merely shares the prefix is a user file")

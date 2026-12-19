@@ -8,7 +8,6 @@ package main
 import (
 	"context"
 	"io"
-	"path/filepath"
 	"slices"
 
 	"github.com/AvengeMedia/dankgo/log"
@@ -87,7 +86,7 @@ func startSemantic(cfg *config.Config, idx *indexer.Indexer) *semanticRuntime {
 		emb = service.UnavailableEmbedder(err.Error())
 	}
 
-	fcfg := filesidx.DefaultConfig(filepath.Join(filepath.Dir(cfg.SemanticDBPath()), "semantic-files.db"))
+	fcfg := filesidx.DefaultConfig(cfg.SemanticFilesDBPath())
 	fcfg.ModelID = modelID
 	fcfg.IndexText = cfg.Semantic.IndexText
 	fcfg.IndexImages = cfg.Semantic.IndexImages

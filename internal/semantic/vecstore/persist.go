@@ -93,7 +93,7 @@ func decodeRecord(id string, b []byte, dim int) (record, error) {
 // converts that into an error (same approach as internal/metastore).
 func recoverDBPanic(err *error) {
 	if r := recover(); r != nil {
-		*err = fmt.Errorf("vecstore db panic: %v", r)
+		*err = fmt.Errorf("%w: %v", errDBPanic, r)
 	}
 }
 
@@ -115,13 +115,19 @@ func (s *Store) dbView(fn func(tx *bolt.Tx) error) (err error) {
 }
 
 func isCorruption(err error) bool {
-	if err == nil || errors.Is(err, berrors.ErrTimeout) || errors.Is(err, errNewerFormat) {
+	if err == nil {
 		return false
 	}
-	return true
+	return errors.Is(err, berrors.ErrInvalid) ||
+		errors.Is(err, berrors.ErrChecksum) ||
+		errors.Is(err, berrors.ErrVersionMismatch) ||
+		errors.Is(err, errDBPanic)
 }
 
-var errNewerFormat = errors.New("vecstore: database was written by a newer dsearch")
+var (
+	errNewerFormat = errors.New("vecstore: database was written by a newer dsearch")
+	errDBPanic     = errors.New("vecstore db panic")
+)
 
 func moveAside(path string) (string, error) {
 	backup := path + ".corrupt"

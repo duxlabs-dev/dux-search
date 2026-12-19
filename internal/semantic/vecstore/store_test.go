@@ -2,15 +2,18 @@ package vecstore
 
 import (
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/duxlabs-dev/dux-search/internal/semantic"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
+	berrors "go.etcd.io/bbolt/errors"
 )
 
 const testModel = "embeddinggemma-2-int8"
@@ -471,4 +474,49 @@ func TestDotInt8(t *testing.T) {
 		a[i], b[i] = 127, 127
 	}
 	assert.Equal(t, int32(127*127*maxDim), dotInt8(a, b))
+}
+
+func TestIsCorruption(t *testing.T) {
+	// Genuine corruption errors must trigger recovery.
+	assert.True(t, isCorruption(berrors.ErrInvalid))
+	assert.True(t, isCorruption(fmt.Errorf("wrapped: %w", berrors.ErrChecksum)))
+	assert.True(t, isCorruption(berrors.ErrVersionMismatch))
+	var panicErr error
+	func() {
+		defer recoverDBPanic(&panicErr)
+		panic("bad page pointer")
+	}()
+	require.Error(t, panicErr)
+	assert.True(t, isCorruption(panicErr))
+
+	// Environment/OS and non-corruption errors must NOT trigger recovery.
+	for _, err := range []error{
+		nil,
+		berrors.ErrTimeout,
+		errNewerFormat,
+		fs.ErrPermission,
+		fmt.Errorf("open: %w", syscall.EACCES),
+		fmt.Errorf("write: %w", syscall.EROFS),
+		fmt.Errorf("write: %w", syscall.ENOSPC),
+	} {
+		assert.False(t, isCorruption(err), "err=%v", err)
+	}
+}
+
+func TestOpenPermissionErrorNotTreatedAsCorruption(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses file permission checks")
+	}
+	dir := t.TempDir()
+	path := dir + "/semantic.db"
+	require.NoError(t, os.WriteFile(path, []byte("existing data"), 0o000))
+	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+
+	_, err := Open(path, Options{RecoverCorrupt: true})
+	require.Error(t, err)
+	assert.ErrorIs(t, err, os.ErrPermission)
+	_, statErr := os.Stat(path + ".corrupt")
+	assert.True(t, os.IsNotExist(statErr), "permission error must not rename semantic.db to .corrupt")
+	_, origErr := os.Stat(path)
+	assert.NoError(t, origErr, "original database file must remain in place")
 }

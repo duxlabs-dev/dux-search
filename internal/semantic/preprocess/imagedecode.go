@@ -305,18 +305,18 @@ func decodeGIF(data []byte) (decodedImage, error) {
 	if err != nil {
 		return decodedImage{}, wrapDecodeErr("gif", err)
 	}
-	// DecodeAll keeps every frame; bound the whole animation by its first frame size.
+	// Only decode the first frame to avoid allocating memory for every frame in an animation.
 	if err := checkSize(cfg.Width, cfg.Height, 2); err != nil {
 		return decodedImage{}, err
 	}
-	g, err := gif.DecodeAll(bytes.NewReader(data))
+	img, err := gif.Decode(bytes.NewReader(data))
 	if err != nil {
 		return decodedImage{}, wrapDecodeErr("gif", err)
 	}
-	if len(g.Image) == 0 {
-		return decodedImage{}, errors.New("preprocess: gif without frames")
+	first, ok := img.(*image.Paletted)
+	if !ok {
+		return decodedImage{}, errors.New("preprocess: unexpected gif image type")
 	}
-	first := g.Image[0]
 	pal, err := gifFirstFramePalette(data)
 	if err != nil || len(pal) == 0 {
 		pal = make([][3]uint8, len(first.Palette))
@@ -328,11 +328,14 @@ func decodeGIF(data []byte) (decodedImage, error) {
 	out := make([]uint8, w*h*3)
 	fb := first.Bounds()
 	if fb.Min.X != 0 || fb.Min.Y != 0 || fb.Dx() != w || fb.Dy() != h {
-		// Uncovered canvas shows the background colour index.
-		bg := int(g.BackgroundIndex)
-		if bg < len(pal) {
-			for i := 0; i < w*h; i++ {
-				out[i*3], out[i*3+1], out[i*3+2] = pal[bg][0], pal[bg][1], pal[bg][2]
+		// Uncovered canvas shows the background colour index from the
+		// Logical Screen Descriptor (byte 11).
+		if len(data) >= 13 {
+			bg := int(data[11])
+			if bg < len(pal) {
+				for i := 0; i < w*h; i++ {
+					out[i*3], out[i*3+1], out[i*3+2] = pal[bg][0], pal[bg][1], pal[bg][2]
+				}
 			}
 		}
 	}

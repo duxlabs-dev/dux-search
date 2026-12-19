@@ -45,9 +45,10 @@ type Config struct {
 	ExcludeHidden bool     `toml:"exclude_hidden,omitempty"`
 	ExcludeDirs   []string `toml:"exclude_dirs,omitempty"`
 
-	textExtsMap    map[string]bool
-	metastorePath  string
-	semanticDBPath string
+	textExtsMap         map[string]bool
+	metastorePath       string
+	semanticDBPath      string
+	semanticFilesDBPath string
 }
 
 func DefaultExcludeDirs() []string {
@@ -189,10 +190,12 @@ func (c *Config) ExpandPaths() {
 }
 
 func (c *Config) BuildMaps() {
-	c.metastorePath, c.semanticDBPath = "", ""
+	c.metastorePath, c.semanticDBPath, c.semanticFilesDBPath = "", "", ""
 	if c.IndexPath != "" {
-		c.metastorePath = filepath.Join(filepath.Dir(c.IndexPath), "meta.db")
-		c.semanticDBPath = filepath.Join(filepath.Dir(c.IndexPath), "semantic.db")
+		dir := filepath.Dir(c.IndexPath)
+		c.metastorePath = filepath.Join(dir, "meta.db")
+		c.semanticDBPath = filepath.Join(dir, "semantic.db")
+		c.semanticFilesDBPath = filepath.Join(dir, "semantic-files.db")
 	}
 
 	for i := range c.IndexPaths {
@@ -378,11 +381,15 @@ func (c *Config) isOwnIndexData(path string) bool {
 	}
 	return isWithin(path, c.IndexPath) || strings.HasPrefix(path, c.metastorePath) ||
 		strings.HasPrefix(path, c.semanticDBPath) ||
+		strings.HasPrefix(path, c.semanticFilesDBPath) ||
 		(c.Semantic.ModelDir != "" && isWithin(path, c.Semantic.ModelDir))
 }
 
 // SemanticDBPath is the vector database, next to the lexical index.
 func (c *Config) SemanticDBPath() string { return c.semanticDBPath }
+
+// SemanticFilesDBPath is the file embedding queue database, next to the lexical index.
+func (c *Config) SemanticFilesDBPath() string { return c.semanticFilesDBPath }
 
 func (c *Config) ShouldIndexFile(path string) bool {
 	idxPath := c.findIndexPath(path)

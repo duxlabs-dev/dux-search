@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/png"
 	"math/rand"
 	"testing"
@@ -226,5 +227,50 @@ func TestExifOrientationParsing(t *testing.T) {
 		exifOrientation(b)
 		jpegOrientation(append([]byte{0xFF, 0xD8, 0xFF, 0xE1}, b...))
 		pngOrientation(append([]byte("\x89PNG\r\n\x1a\n"), b...))
+	}
+}
+
+func TestDecodeMultiFrameGIF(t *testing.T) {
+	pal := color.Palette{
+		color.RGBA{R: 0, G: 255, B: 0, A: 255}, // 0: green (background)
+		color.RGBA{R: 255, G: 0, B: 0, A: 255}, // 1: red (frame 0)
+		color.RGBA{R: 0, G: 0, B: 255, A: 255}, // 2: blue (frame 1)
+	}
+	f0 := image.NewPaletted(image.Rect(1, 1, 3, 3), pal)
+	for i := range f0.Pix {
+		f0.Pix[i] = 1
+	}
+	f1 := image.NewPaletted(image.Rect(0, 0, 4, 4), pal)
+	for i := range f1.Pix {
+		f1.Pix[i] = 2
+	}
+	var buf bytes.Buffer
+	err := gif.EncodeAll(&buf, &gif.GIF{
+		Image:           []*image.Paletted{f0, f1},
+		Delay:           []int{10, 10},
+		BackgroundIndex: 0,
+		Config:          image.Config{ColorModel: pal, Width: 4, Height: 4},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := decodeGIF(buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.w != 4 || d.h != 4 {
+		t.Fatalf("got %dx%d, want 4x4", d.w, d.h)
+	}
+	px := func(x, y int) [3]uint8 {
+		o := (y*d.w + x) * 3
+		return [3]uint8{d.pix[o], d.pix[o+1], d.pix[o+2]}
+	}
+	// Uncovered canvas pixel must show background index 0 (green) from LSD byte 11.
+	if got, want := px(0, 0), [3]uint8{0, 255, 0}; got != want {
+		t.Errorf("background pixel (0,0) = %v, want %v", got, want)
+	}
+	// Covered frame 0 pixel must be red, not frame 1's blue.
+	if got, want := px(1, 1), [3]uint8{255, 0, 0}; got != want {
+		t.Errorf("frame 0 pixel (1,1) = %v, want %v", got, want)
 	}
 }

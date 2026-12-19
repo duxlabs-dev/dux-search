@@ -527,6 +527,9 @@ func (x *Indexer) Reconcile(ctx context.Context, files iter.Seq[string]) error {
 		return err
 	}
 	for _, p := range gone {
+		if _, err := os.Lstat(p); err == nil && x.embeddable(p) {
+			continue
+		}
 		x.Enqueue(p, OpDelete)
 	}
 	return nil

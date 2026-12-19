@@ -210,6 +210,8 @@ func (s *Service) Start(ctx context.Context) error {
 	}
 	names, err := s.opt.Store.ItemCollections()
 	if err != nil {
+		s.cancel()
+		close(s.done)
 		return fmt.Errorf("service: listing stored collections: %w", err)
 	}
 	for _, name := range names {

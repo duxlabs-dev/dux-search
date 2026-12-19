@@ -225,6 +225,34 @@ func TestReconcileCatchesUp(t *testing.T) {
 	}
 }
 
+func TestReconcileKeepsExistingEmbeddableFileMissingFromSnapshot(t *testing.T) {
+	r := newRig(t, nil)
+	kept := r.copyFixture("files/sort.go", "sort.go")
+	gone := r.copyFixture("files/builder.go", "builder.go")
+	r.start()
+	r.x.Enqueue(kept, OpIndex)
+	r.x.Enqueue(gone, OpIndex)
+	r.settle()
+
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+
+	// An empty/partial snapshot must not drop an embeddable file that still exists on disk.
+	if err := r.x.Reconcile(context.Background(), listFiles(nil)); err != nil {
+		t.Fatal(err)
+	}
+	r.settle()
+
+	ids := r.store.ids(CollectionText)
+	if !slices.ContainsFunc(ids, func(s string) bool { return strings.HasPrefix(s, kept+"#") }) {
+		t.Errorf("existing embeddable file was deleted after empty reconcile snapshot: %v", shortList(ids, r.root))
+	}
+	if slices.ContainsFunc(ids, func(s string) bool { return strings.HasPrefix(s, gone+"#") }) {
+		t.Errorf("deleted file remained indexed after reconcile: %v", shortList(ids, r.root))
+	}
+}
+
 func chunksOfFixture(t *testing.T, rel string) []string {
 	t.Helper()
 	text, _, err := readText(filepath.Join("testdata", rel), 2<<20, nil)

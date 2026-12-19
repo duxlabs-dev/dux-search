@@ -574,3 +574,28 @@ func TestProgressEventsAreThrottled(t *testing.T) {
 	assert.Equal(t, "verified", got[len(got)-1].State, "a state change is never dropped")
 	assert.EqualValues(t, 1000, svc.Status().Download.Towers["text"].Bytes, "status keeps the latest numbers")
 }
+
+func TestStartErrorDoesNotHangClose(t *testing.T) {
+	dbp := filepath.Join(t.TempDir(), "semantic.db")
+	st, err := vecstore.Open(dbp, vecstore.Options{})
+	require.NoError(t, err)
+	require.NoError(t, st.Close()) // force ItemCollections() in Start to fail
+
+	svc, err := New(Options{
+		Enabled:  true,
+		ModelID:  testModelID,
+		Embedder: fixture.NewEmbedder(),
+		Store:    st,
+	})
+	require.NoError(t, err)
+	require.Error(t, svc.Start(context.Background()))
+
+	done := make(chan error, 1)
+	go func() { done <- svc.Close() }()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close() hung after Start() returned an error")
+	}
+}
